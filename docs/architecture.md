@@ -18,6 +18,14 @@ calls are moved to worker threads. Public use cases give both wrappers a simple
 synchronous boundary; MCP tool functions are deliberately synchronous because the
 SDK offloads them from its stdio event loop.
 
+The CLI starts at `google_keyword_ai.cli.main:main` and the stdio MCP server
+starts at `google_keyword_ai.mcp.server:main`. Inside `src/google_keyword_ai/`,
+`usecases/` call `pipeline/`, which calls `providers/`. The providers use
+`http.py`, `cache.py` and `ratelimit.py`. Each layer depends only on the layers
+below it. `targets.py` resolves competitor inputs, `demand.py` implements
+anchored demand and `reports/markdown.py` formats output. `storage/` contains
+the SQLite engine and versioned migrations.
+
 ## Response contract and MCP
 
 Every use case returns `Envelope[T]`: `schema_version`, typed `data`, `warnings`,
@@ -55,6 +63,19 @@ Failures cross the boundary as project errors and become honest `partial` or
 `empty` envelopes. Details: [Autocomplete](autocomplete.md),
 [expansion](expansion.md), [Trends](trends.md), [Google Ads](google-ads.md) and
 [Search Console](search-console.md).
+
+Autocomplete and expansion precede budgeted Google Ads and Search Console
+calls. Ads uses a developer token and shares a limit of one request per second
+per customer ID across processes. Search Console uses an OAuth credential file.
+Live checks are opt-in. The unofficial Trends endpoint has a kill switch and
+circuit breaker. Its recorded response fixtures detect upstream shape changes.
+
+The optional [demand stage](demand.md) runs after scenario ranking. Only the
+niche scenario excludes the seed. After the first batch, the stage selects
+the anchor with the largest measured mean and spends the remaining Trends
+budget. Markdown renders the five demand statuses explicitly and leaves an
+unevaluated keyword at `None`. Run snapshots include demand options, and
+stage fingerprints include demand only when the column is requested.
 
 ## Cache, throttling and storage
 
@@ -104,4 +125,6 @@ actually asked. Saved configuration snapshots use masked values. See
 - M10: CLI/MCP documentation, Claude skill and documentation consistency tests.
 
 Scoring formulas and confidence are documented in [scoring.md](scoring.md).
+Use `gkai explain-score` to see how individual components contribute to the
+0–100 score for a query.
 
